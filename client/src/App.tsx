@@ -45,12 +45,7 @@ const groupMeta = useMemo(() => {
   return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
 }, [tagsQuery.data]);
 
-  const filteredTags = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    const list = tagsQuery.data ?? []
-    if (!q) return list.filter(t => !selectedTags.includes(t.name))
-    return list.filter(t => t.name.toLowerCase().includes(q) && !selectedTags.includes(t.name))
-  }, [tagsQuery.data, search, selectedTags])
+  
 
   const tagsForGallery = useMemo(() => {
     const list = tagsQuery.data ?? [];
@@ -63,6 +58,10 @@ const groupMeta = useMemo(() => {
       return nameOk && groupOk;
     });
   }, [tagsQuery.data, search, selectedGroups]);
+
+  const filteredTags = useMemo(() => {
+    return tagsForGallery.filter(t => !selectedTags.includes(t.name));
+  }, [tagsForGallery, selectedTags]);
 
   const showUntaggedCard = !search.trim() && selectedGroups.length === 0;
 

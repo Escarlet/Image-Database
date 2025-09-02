@@ -29,6 +29,12 @@
 .tag-hitbox { position: absolute; inset: 0; background: transparent; border: none; cursor: pointer; pointer-events: none; }
 .chip { background: #222; border: 1px solid #333; border-radius: 999px; padding: 4px 8px; cursor: pointer; }
 .clear { background: transparent; border: 1px solid #333; border-radius: 8px; padding: 6px 10px; }
+.section-title { font-size: 1rem; margin: 12px 0 2px; opacity: .9; }
+.section-subtitle { margin: 0 0 8px; font-size: .85rem; opacity: .7; }
+.group-tags-section, .tags-section { margin-bottom: 12px; }
+.group-filter { display:flex; gap:8px; flex-wrap:wrap; }
+.chip.active { background:#5b6cff; color:#fff; }
+.chip .count { opacity:.7; margin-left:.4rem; }
 .upload { background: #4f46e5; color: white; border: 0; padding: 8px 12px; border-radius: 8px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; padding: 16px; width: 100%; }
 .tag-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; padding: 16px; width: 100%; }
