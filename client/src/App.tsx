@@ -1,7 +1,25 @@
 import { useMemo, useRef, useState, useEffect } from 'react'
 import './App.css'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { addTagsToImage, deleteImage, fetchImageDetail, fetchImagesByTags, fetchTags, fetchUntaggedImages, fetchUntaggedSummary, imageUrl, renameImage, setTagThumbnail, thumbUrlFromFilename, uploadImages, removeTagFromImage, renameTag, replaceTagOnImage, setTagGroup, renameTagGroup } from './api'
+import {
+  addTagsToImage,
+  deleteImage,
+  fetchImageDetail,
+  fetchImagesByTags,
+  fetchTags,
+  fetchUntaggedImages,
+  fetchUntaggedSummary,
+  imageUrl,
+  renameImage,
+  setTagThumbnail,
+  thumbUrlFromFilename,
+  uploadImages,              // <-- supports (files, tags, defaultGroup?, overrideGroups?)
+  removeTagFromImage,
+  renameTag,
+  replaceTagOnImage,
+  setTagGroup,
+  renameTagGroup
+} from './api'
 import { useAppStore } from './store'
 import ModalPortal from './ModalPortal'
 
@@ -12,40 +30,47 @@ function App() {
   const uploadRef = useRef<HTMLInputElement | null>(null)
   const [uploadFiles, setUploadFiles] = useState<File[]>([])
   const [uploadTags, setUploadTags] = useState('')
+  const [uploadDefaultGroup, setUploadDefaultGroup] = useState('')        // NEW
+  const [overrideGroups, setOverrideGroups] = useState(false)             // NEW
   const [showUploadModal, setShowUploadModal] = useState(false)
 
   const tagsQuery = useQuery({ queryKey: ['tags'], queryFn: fetchTags })
   const untaggedSummary = useQuery({ queryKey: ['untagged-summary'], queryFn: fetchUntaggedSummary })
-  const imagesQuery = useQuery({ queryKey: ['images', selectedTags.sort().join(',')], queryFn: () => fetchImagesByTags(selectedTags), enabled: selectedTags.length > 0 })
-  const untaggedImagesQuery = useQuery({ queryKey: ['images-untagged'], queryFn: fetchUntaggedImages, enabled: selectedTags.length === 0 })
+  const imagesQuery = useQuery({
+    queryKey: ['images', selectedTags.sort().join(',')],
+    queryFn: () => fetchImagesByTags(selectedTags),
+    enabled: selectedTags.length > 0
+  })
+  const untaggedImagesQuery = useQuery({
+    queryKey: ['images-untagged'],
+    queryFn: fetchUntaggedImages,
+    enabled: selectedTags.length === 0
+  })
+
+  // per-tag group inline editor state
   const [groupEdits, setGroupEdits] = useState<Record<number, string>>({});
-const [savingTagId, setSavingTagId] = useState<number | null>(null);
-const setEdit = (id: number, val: string) =>
-  setGroupEdits(prev => ({ ...prev, [id]: val }));
+  const [savingTagId, setSavingTagId] = useState<number | null>(null);
+  const setEdit = (id: number, val: string) =>
+    setGroupEdits(prev => ({ ...prev, [id]: val }));
 
-const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
+  // group filter chips
+  const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
+  const toggleGroup = (g: string) =>
+    setSelectedGroups(prev => prev.includes(g) ? prev.filter(x => x !== g) : [...prev, g]);
+  const clearGroups = () => setSelectedGroups([]);
 
-const toggleGroup = (g: string) =>
-  setSelectedGroups(prev =>
-    prev.includes(g) ? prev.filter(x => x !== g) : [...prev, g]
-  );
-
-const clearGroups = () => setSelectedGroups([]);
-
-const groupMeta = useMemo(() => {
-  const list = tagsQuery.data ?? [];
-  const map = new Map<string, { name: string; tags: number; images: number }>();
-  for (const t of list) {
-    const g = (t.group && t.group.trim()) ? t.group.trim() : 'Ungrouped';
-    const cur = map.get(g) ?? { name: g, tags: 0, images: 0 };
-    cur.tags += 1;
-    cur.images += t.count ?? 0;
-    map.set(g, cur);
-  }
-  return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
-}, [tagsQuery.data]);
-
-  
+  const groupMeta = useMemo(() => {
+    const list = tagsQuery.data ?? [];
+    const map = new Map<string, { name: string; tags: number; images: number }>();
+    for (const t of list) {
+      const g = (t.group && t.group.trim()) ? t.group.trim() : 'Ungrouped';
+      const cur = map.get(g) ?? { name: g, tags: 0, images: 0 };
+      cur.tags += 1;
+      cur.images += t.count ?? 0;
+      map.set(g, cur);
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [tagsQuery.data]);
 
   const tagsForGallery = useMemo(() => {
     const list = tagsQuery.data ?? [];
@@ -54,7 +79,7 @@ const groupMeta = useMemo(() => {
     return list.filter(t => {
       const nameOk = q ? t.name.toLowerCase().includes(q) : true;
       const gname = (t.group && t.group.trim()) ? t.group.trim() : 'Ungrouped';
-      const groupOk = groups.size ? groups.has(gname) : true; // OR across selected groups
+      const groupOk = groups.size ? groups.has(gname) : true;
       return nameOk && groupOk;
     });
   }, [tagsQuery.data, search, selectedGroups]);
@@ -66,14 +91,16 @@ const groupMeta = useMemo(() => {
   const showUntaggedCard = !search.trim() && selectedGroups.length === 0;
 
   // group header inline edit
-const [editingGroupKey, setEditingGroupKey] = useState<string | null>(null);
-const [editingGroupName, setEditingGroupName] = useState('');
+  const [editingGroupKey, setEditingGroupKey] = useState<string | null>(null);
+  const [editingGroupName, setEditingGroupName] = useState('');
 
   const onUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files ? Array.from(e.target.files) : []
     if (files.length === 0) return
     setUploadFiles(files)
     setUploadTags(selectedTags.join(', '))
+    setUploadDefaultGroup('')      // reset
+    setOverrideGroups(false)       // reset
     setShowUploadModal(true)
   }
 
@@ -84,47 +111,46 @@ const [editingGroupName, setEditingGroupName] = useState('');
         <div className="actions">
           <input type="text" placeholder="Search tags..." value={search} onChange={(e) => setSearch(e.target.value)} />
           <div className="selected-tags">
-      {selectedTags.map(t => (
-        <span key={t} className="chip" onClick={() => removeTag(t)}>{t} ✕</span>
-      ))}
-      {selectedTags.length > 0 && (
-        <button className="clear" onClick={() => setSelectedTags([])}>Clear</button>
-      )}
-    </div>
-
-    <button className="upload" onClick={() => uploadRef.current?.click()}>Upload Images</button>
-    <input ref={uploadRef} type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={onUpload} />
-  </div>
-</header>
+            {selectedTags.map(t => (
+              <span key={t} className="chip" onClick={() => removeTag(t)}>{t} ✕</span>
+            ))}
+            {selectedTags.length > 0 && (
+              <button className="clear" onClick={() => setSelectedTags([])}>Clear</button>
+            )}
+          </div>
+          <button className="upload" onClick={() => uploadRef.current?.click()}>Upload Images</button>
+          <input ref={uploadRef} type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={onUpload} />
+        </div>
+      </header>
 
       <main>
         {(tagsQuery.isLoading || imagesQuery.isLoading) && <div className="loading">Loading...</div>}
         {selectedTags.length === 0 && tagsQuery.data && (
           <>
-          <section className="group-tags-section">
-  <h2 className="section-title">Group Tags</h2>
-    <div className="group-filter">
-    {groupMeta.map(g => (
-      <button
-        key={g.name}
-        className={`chip ${selectedGroups.includes(g.name) ? 'active' : ''}`}
-        onClick={() => toggleGroup(g.name)}
-        title={`${g.tags} tags • ${g.images} images`}
-      >
-        {g.name}
-        <span className="count">{g.tags}</span>
-      </button>
-    ))}
-    {selectedGroups.length > 0 && (
-      <button className="clear" onClick={clearGroups}>Clear groups</button>
-    )}
-  </div>
-</section>
+            <section className="group-tags-section">
+              <h2 className="section-title">Group Tags</h2>
+              <div className="group-filter">
+                {groupMeta.map(g => (
+                  <button
+                    key={g.name}
+                    className={`chip ${selectedGroups.includes(g.name) ? 'active' : ''}`}
+                    onClick={() => toggleGroup(g.name)}
+                    title={`${g.tags} tags • ${g.images} images`}
+                  >
+                    {g.name}
+                    <span className="count">{g.tags}</span>
+                  </button>
+                ))}
+                {selectedGroups.length > 0 && (
+                  <button className="clear" onClick={clearGroups}>Clear groups</button>
+                )}
+              </div>
+            </section>
 
-{/* === Tags section === */}
-<section className="tags-section">
-  <h2 className="section-title">Tags</h2>
-  </section>
+            <section className="tags-section">
+              <h2 className="section-title">Tags</h2>
+            </section>
+
             <div className="tag-list">
               <div className="filtered-tags">
                 {filteredTags.map(t => (
@@ -132,87 +158,89 @@ const [editingGroupName, setEditingGroupName] = useState('');
                 ))}
               </div>
             </div>
+
             <div className="tag-gallery">
-            {showUntaggedCard && (
-    <button className="tag-card" onClick={() => setSelectedTags(['__UNTAGGED__'])}>
-      {untaggedSummary.data?.thumbnailUrl ? <img src={untaggedSummary.data.thumbnailUrl} alt="Untagged" /> : <div className="tag-thumb-placeholder" />}
-      <div className="tag-card-info">
-        <span>Untagged</span>
-        <span className="count">{untaggedSummary.data?.count ?? 0}</span>
-      </div>
-    </button>
-  )}
+              {showUntaggedCard && (
+                <button className="tag-card" onClick={() => setSelectedTags(['__UNTAGGED__'])}>
+                  {untaggedSummary.data?.thumbnailUrl ? <img src={untaggedSummary.data.thumbnailUrl} alt="Untagged" /> : <div className="tag-thumb-placeholder" />}
+                  <div className="tag-card-info">
+                    <span>Untagged</span>
+                    <span className="count">{untaggedSummary.data?.count ?? 0}</span>
+                  </div>
+                </button>
+              )}
 
-  {(() => {
-    const all = [...tagsForGallery].sort((a, b) => {
-      const ga = (a.group ?? '').localeCompare(b.group ?? '');
-      if (ga !== 0) return ga;
-      return a.name.localeCompare(b.name);
-    });
+              {(() => {
+                const all = [...tagsForGallery].sort((a, b) => {
+                  const ga = (a.group ?? '').localeCompare(b.group ?? '');
+                  if (ga !== 0) return ga;
+                  return a.name.localeCompare(b.name);
+                });
 
-    const grouped = all.reduce((acc, tag) => {
-      const key = (tag.group && tag.group.trim()) ? tag.group.trim() : 'Ungrouped';
-      (acc[key] ||= []).push(tag);
-      return acc;
-    }, {} as Record<string, typeof tagsQuery.data>);
+                const grouped = all.reduce((acc, tag) => {
+                  const key = (tag.group && tag.group.trim()) ? tag.group.trim() : 'Ungrouped';
+                  (acc[key] ||= []).push(tag);
+                  return acc;
+                }, {} as Record<string, typeof tagsQuery.data>);
 
-    const entries = Object.entries(grouped);
-    if (!entries.length) return <div className="loading">No tags match.</div>;
+                const entries = Object.entries(grouped);
+                if (!entries.length) return <div className="loading">No tags match.</div>;
 
-    return entries.map(([groupName, tags]) => (
-      <div key={groupName} className="tag-group">
-        {/* keep your existing group header / rename UI */}
-        <div className="tag-group-title-row">
-  {editingGroupKey === groupName ? (
-    <>
-      <input
-        className="group-inline-input"
-        value={editingGroupName}
-        onChange={(e) => setEditingGroupName(e.target.value)}
-        placeholder={groupName}
-      />
-      <button
-        className="group-action save"
-        onClick={async () => {
-          const newName = editingGroupName.trim();
-          if (!newName || newName === groupName) {
-            setEditingGroupKey(null);
-            setEditingGroupName('');
-            return;
-          }
-          await renameTagGroup(groupName === 'Ungrouped' ? '' : groupName, newName);
-          setEditingGroupKey(null);
-          setEditingGroupName('');
-          await qc.invalidateQueries({ queryKey: ['tags'] });
-        }}
-      >Save</button>
-      <button className="group-action" onClick={() => { setEditingGroupKey(null); setEditingGroupName(''); }}>Cancel</button>
-    </>
-  ) : (
-    <>
-      <h3 className="tag-group-title">{groupName}</h3>
-      <div className="tag-group-actions">
-        <button
-          className="group-action"
-          title="Rename group"
-          onClick={() => { setEditingGroupKey(groupName); setEditingGroupName(groupName === 'Ungrouped' ? '' : groupName); }}
-        >✎</button>
-      </div>
-    </>
-  )}
-</div>
-              
+                return entries.map(([groupName, tags]) => (
+                  <div key={groupName} className="tag-group">
+                    {/* group header / rename UI */}
+                    <div className="tag-group-title-row">
+                      {editingGroupKey === groupName ? (
+                        <>
+                          <input
+                            className="group-inline-input"
+                            value={editingGroupName}
+                            onChange={(e) => setEditingGroupName(e.target.value)}
+                            placeholder={groupName}
+                          />
+                          <button
+                            className="group-action save"
+                            onClick={async () => {
+                              const newName = editingGroupName.trim();
+                              if (!newName || newName === groupName) {
+                                setEditingGroupKey(null);
+                                setEditingGroupName('');
+                                return;
+                              }
+                              await renameTagGroup(groupName === 'Ungrouped' ? '' : groupName, newName);
+                              setEditingGroupKey(null);
+                              setEditingGroupName('');
+                              await qc.invalidateQueries({ queryKey: ['tags'] });
+                            }}
+                          >Save</button>
+                          <button className="group-action" onClick={() => { setEditingGroupKey(null); setEditingGroupName(''); }}>Cancel</button>
+                        </>
+                      ) : (
+                        <>
+                          <h3 className="tag-group-title">{groupName}</h3>
+                          <div className="tag-group-actions">
+                            <button
+                              className="group-action"
+                              title="Rename group"
+                              onClick={() => { setEditingGroupKey(groupName); setEditingGroupName(groupName === 'Ungrouped' ? '' : groupName); }}
+                            >✎</button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
                     <div className="tag-group-content">
-          {tags.map(t => (
-            <div key={t.id} className="tag-card">
-              <button className="tag-card-click" onClick={() => addTag(t.name)}>
-                {t.thumbnailUrl ? <img src={t.thumbnailUrl} alt={t.name} /> : <div className="tag-thumb-placeholder" />}
-                <div className="tag-card-info">
-                  <span>{t.name}</span>
-                  <span className="count">{t.count}</span>
-                </div>
-              </button>
-              
+                      {tags.map(t => (
+                        <div key={t.id} className="tag-card">
+                          <button className="tag-card-click" onClick={() => addTag(t.name)}>
+                            {t.thumbnailUrl ? <img src={t.thumbnailUrl} alt={t.name} /> : <div className="tag-thumb-placeholder" />}
+                            <div className="tag-card-info">
+                              <span>{t.name}</span>
+                              <span className="count">{t.count}</span>
+                            </div>
+                          </button>
+
+                          {/* per-tag group editor */}
                           <div
                             className="tag-group-editor"
                             onClick={(e) => e.stopPropagation()}
@@ -268,6 +296,7 @@ const [editingGroupName, setEditingGroupName] = useState('');
             </div>
           </>
         )}
+
         {selectedTags.length > 0 && selectedTags[0] !== '__UNTAGGED__' && imagesQuery.data && (
           <div className="grid">
             {imagesQuery.data.map(img => (
@@ -303,20 +332,51 @@ const [editingGroupName, setEditingGroupName] = useState('');
                 ))}
               </div>
             </div>
-            <div className="add-tags">
-              <input value={uploadTags} onChange={(e) => setUploadTags(e.target.value)} placeholder="Tags (comma separated)" />
-              <button onClick={async () => {
-                const tags = uploadTags.split(',').map(s => s.trim()).filter(Boolean)
-                await uploadImages(uploadFiles, tags)
-                setShowUploadModal(false)
-                setUploadFiles([])
-                setUploadTags('')
-                if (uploadRef.current) uploadRef.current.value = ''
-                if (tags.length === 0) {
-                  setSelectedTags(['__UNTAGGED__'])
-                }
-                await Promise.all([tagsQuery.refetch(), imagesQuery.refetch()])
-              }}>Upload</button>
+
+            <div className="add-tags" style={{ flexDirection: 'column', gap: 8 }}>
+              <input
+                value={uploadTags}
+                onChange={(e) => setUploadTags(e.target.value)}
+                placeholder={`Tags (comma separated). Use "tag|group" or "tag/group" for per-tag group`}
+              />
+              <div style={{ display: 'flex', gap: 8, width: '100%' }}>
+                <input
+                  value={uploadDefaultGroup}
+                  onChange={(e) => setUploadDefaultGroup(e.target.value)}
+                  placeholder="Default group for these tags (optional)"
+                  style={{ flex: 1 }}
+                />
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input
+                    type="checkbox"
+                    checked={overrideGroups}
+                    onChange={(e) => setOverrideGroups(e.target.checked)}
+                  />
+                  Override existing groups
+                </label>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, width: '100%' }}>
+                <button onClick={async () => {
+                  const tags = uploadTags.split(',').map(s => s.trim()).filter(Boolean);
+                  await uploadImages(
+                    uploadFiles,
+                    tags,
+                    uploadDefaultGroup.trim() || undefined,
+                    overrideGroups
+                  );
+                  setShowUploadModal(false);
+                  setUploadFiles([]);
+                  setUploadTags('');
+                  setUploadDefaultGroup('');
+                  setOverrideGroups(false);
+                  if (uploadRef.current) uploadRef.current.value = '';
+                  if (tags.length === 0) {
+                    setSelectedTags(['__UNTAGGED__'])
+                  }
+                  await Promise.all([tagsQuery.refetch(), imagesQuery.refetch()])
+                }}>Upload</button>
+              </div>
             </div>
           </div>
         </div>
@@ -330,7 +390,6 @@ function ImageCard({ id, filename, originalName, selectedTags }: { id: number; f
   const detail = useQuery({ queryKey: ['image', id], queryFn: () => fetchImageDetail(id) });
   const hasSelection = selectedTags.length > 0;
 
-  // (optional) lock scroll when open
   useEffect(() => {
     if (!open) return;
     const prev = document.body.style.overflow;
@@ -366,7 +425,6 @@ function ImageModal({ id, filename, originalName, onClose }: { id: number; filen
   const [newName, setNewName] = useState(originalName);
   const tagsQuery = useQuery({ queryKey: ['tags'], queryFn: fetchTags });
 
-  // inline edit/replace states per tag
   const [editingTagId, setEditingTagId] = useState<number | null>(null);
   const [editingTagName, setEditingTagName] = useState('');
   const [replacingTagId, setReplacingTagId] = useState<number | null>(null);
@@ -392,7 +450,6 @@ function ImageModal({ id, filename, originalName, onClose }: { id: number; filen
     }
     await renameTag(tagId, nextName);
 
-    // keep current filter working if user is filtering by the old name
     if (selectedTags.includes(oldName)) {
       setSelectedTags(selectedTags.map(t => (t === oldName ? nextName : t)));
     }

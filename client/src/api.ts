@@ -34,10 +34,17 @@ export async function fetchUntaggedSummary(): Promise<{ count: number; thumbnail
 	return { count: data.count, thumbnailUrl: data.thumbnailUrl ? `${base}${data.thumbnailUrl}` : null };
 }
 
-export async function uploadImages(files: File[], tags: string[]): Promise<void> {
+export async function uploadImages(
+	files: File[],
+	tags: string[],
+	defaultGroup?: string,
+	overrideGroups?: boolean
+): Promise<void> {
 	const form = new FormData();
 	for (const f of files) form.append('files', f);
 	if (tags.length) form.append('tags', tags.join(','));
+	if (defaultGroup !== undefined) form.append('defaultGroup', defaultGroup);
+	if (overrideGroups !== undefined) form.append('overrideGroups', overrideGroups ? '1' : '0');
 	await api.post('/api/images/upload', form, { headers: { 'Content-Type': 'multipart/form-data' } });
 }
 
